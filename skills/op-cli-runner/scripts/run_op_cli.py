@@ -29,6 +29,8 @@ KEY_VALUE_SECRET_PATTERN = re.compile(
     r"(?i)\b(password|token|secret|api[_-]?key|client[_-]?secret|credential)\b\s*[:=]\s*[^\s'\"`\\]+"
 )
 
+VALUE_FLAG_PATTERN = re.compile(r"""(--value(?:=|\s+))("(?:\\.|[^"\\])*"|'[^']*'|[^\s;|&]+)""")
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -45,8 +47,17 @@ def redact_text(text: str) -> str:
     return KEY_VALUE_SECRET_PATTERN.sub(lambda match: f"{match.group(1)}=REDACTED", redacted)
 
 
-def redact_arg(arg: str) -> str:
-    return redact_text(arg)
+def redact_command(command: list[str]) -> list[str]:
+    """Redact argv, including `--value <secret>` where the value is its own argument."""
+    redacted = []
+    for index, part in enumerate(command):
+        if index > 0 and command[index - 1] == "--value":
+            redacted.append("REDACTED")
+        elif part.startswith("--value="):
+            redacted.append("--value=REDACTED")
+        else:
+            redacted.append(redact_text(VALUE_FLAG_PATTERN.sub(r"\1REDACTED", part)))
+    return redacted
 
 
 def is_diff_reporting_differences(command: list[str], exit_code: int | None) -> bool:
@@ -105,6 +116,22 @@ def command_name(command: list[str]) -> str:
     return Path(command[0]).name
 
 
+def environment_rejection(op_args: list[str]) -> str | None:
+    """Reject `op environment` forms that expose secret values (op 2.42+)."""
+    if "--" in op_args:
+        op_args = op_args[: op_args.index("--")]
+    if "environment" not in op_args:
+        return None
+    rest = op_args[op_args.index("environment") + 1 :]
+    if rest[:1] == ["read"]:
+        return "op environment read prints secret values to stdout"
+    if any(part == "--reveal" or part.startswith("--reveal=") for part in op_args):
+        return "op environment --reveal prints secret values to stdout"
+    if any(part == "--value" or part.startswith("--value=") for part in op_args):
+        return "op environment --value exposes the secret in process arguments"
+    return None
+
+
 def command_rejection(command: list[str]) -> str | None:
     name = command_name(command)
     if name == "op":
@@ -116,7 +143,7 @@ def command_rejection(command: list[str]) -> str | None:
             return "op item get --reveal can print secret values to stdout"
         if len(command) >= 3 and command[1:3] == ["document", "get"] and not has_out_file:
             return "op document get requires --out-file to avoid stdout secret output"
-        return None
+        return environment_rejection(command[1:])
 
     if name in {"sh", "bash", "zsh"} and len(command) >= 3 and command[1] == "-c":
         script = command[2]
@@ -126,6 +153,10 @@ def command_rejection(command: list[str]) -> str | None:
             return "shell command contains op item get --reveal, which can print secret values to stdout"
         if re.search(r"\bop\s+document\s+get\b", script) and "--out-file" not in script:
             return "shell command contains op document get without --out-file"
+        if re.search(r"\bop\s+environment\s+read\b", script):
+            return "shell command contains op environment read, which prints secret values to stdout"
+        if re.search(r"\bop\s+environment\b[^\n;]*--(?:reveal|value)\b", script):
+            return "shell command contains op environment with --reveal or --value, which exposes secret values"
 
     return None
 
@@ -290,7 +321,7 @@ def main(argv: list[str]) -> int:
         return 2
     out_dir.mkdir(parents=True, exist_ok=True)
     log_path = out_dir / "run.log"
-    redacted = [redact_arg(part) for part in args.command]
+    redacted = redact_command(args.command)
     (out_dir / "command.redacted.json").write_text(json.dumps(redacted, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     rejection = command_rejection(args.command)
