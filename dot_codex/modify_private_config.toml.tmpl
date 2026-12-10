@@ -81,6 +81,13 @@ enabled = true
 
 [plugins."chrome@openai-bundled"]
 enabled = true
+
+[plugins."cloudflare@cloudflare"]
+enabled = true
+
+[marketplaces.cloudflare]
+source_type = "git"
+source = "https://github.com/cloudflare/skills.git"
 """
 
 SECTION_RE = re.compile(r"\[([^\]]+)\]\s*$")
