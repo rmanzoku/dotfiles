@@ -70,7 +70,7 @@ The wrapper writes `.context/<task>/run.prompt.md`, then sends only a file-refer
 Default behavior:
 
 - `--prompt-profile auto` is the default.
-- When `--model` explicitly looks like GPT-6 (`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, or similar), `auto` applies the GPT-6 adapter; for `gpt-6-luna` it applies `gpt-6-luna`, which adds a verification line.
+- When `--model` explicitly looks like GPT-6 (`gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, or similar), `auto` applies the GPT-6 adapter; for `gpt-6-luna` it applies `gpt-6-luna`, which adds a verification line.
 - When `--model` is omitted, `auto` resolves to `none` because the wrapper cannot read the Codex configured default. Check the configured `model` and pass the matching `--prompt-profile` (see Caller Checklist).
 - Pass `--prompt-profile none` to suppress model-specific prompt adaptation.
 
