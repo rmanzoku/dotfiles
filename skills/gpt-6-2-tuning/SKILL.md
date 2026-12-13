@@ -1,13 +1,13 @@
 ---
 name: gpt-6-2-tuning
-description: "Audit and rewrite prompts, AGENTS.md / CLAUDE.md, skills, and agent harness scaffolding for GPT-6.2 (gpt-6.2-astra, gpt-6.2-sol): stopping to propose next steps, routine confirmations, verification passes, carried-over brevity rules, instruction placement, and prefix edits. Use to migrate or readiness-check prompts for GPT-6.2. Not for broad SDK migrations."
+description: "Audit and rewrite prompts, AGENTS.md / CLAUDE.md, skills, and agent harness scaffolding for GPT-6.2 (gpt-6.2-astra, gpt-6.2-sol): stopping to propose next steps, routine confirmations, verification passes, carried-over brevity rules, instruction placement, and prefix edits. Use to migrate or readiness-check prompts for GPT-6.2. For gpt-6.3-astra, use gpt-6-3-astra-tuning. Not for broad SDK migrations."
 ---
 
 # GPT-6.2 Tuning
 
 リポジトリのドキュメント・スキル・プロンプト・エージェント運用ルールを GPT-6.2 世代（`gpt-6.2-astra`、`gpt-6.2-sol`）の挙動に合わせて整備するためのスキル。
 
-本スキルは **人間やエージェントが読む運用文書・プロンプト側** の整備に特化する。SDK 移行、API クライアント実装、プロダクト機能の作り替えは、OpenAI 公式 docs を確認したうえで別タスクとして扱う。GPT-6 / 6.1 / 6-luna 向けの整備は `gpt-6-tuning` を使う。
+本スキルは **人間やエージェントが読む運用文書・プロンプト側** の整備に特化する。SDK 移行、API クライアント実装、プロダクト機能の作り替えは、OpenAI 公式 docs を確認したうえで別タスクとして扱う。GPT-6 / 6.1 / 6-luna 向けの整備は `gpt-6-tuning`、`gpt-6.3-astra` 向けの整備は `gpt-6-3-astra-tuning` を使う。
 
 ## 起動する場面
 
