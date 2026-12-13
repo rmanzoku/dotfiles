@@ -17,6 +17,7 @@ If the wrapper classifies a failure as `auth_required`, `prompt_error`, `authori
 
 - Do not print secret values.
 - Do not run `op read`, `op item get --reveal`, or commands expected to write secret values to stdout. The wrapper rejects known stdout-secret forms before execution.
+- For 1Password Environments, do not use `--reveal` on any `op environment secret` subcommand, `op environment read`, or `--value` (it exposes the value in process arguments). The wrapper rejects all three. Values of secrets stored as non-concealed print even without `--reveal`, so keep every sensitive entry concealed. To use the secrets, pass them to the target process with `op run --environment <id> -- <command>` (op 2.41.0 or later); to register one, have the human enter it in the 1Password app.
 - Prefer commands that write secrets directly to files, such as `op document get --out-file ...`, or workflows like `opmaterialize` that avoid printing secret contents.
 - Treat `op://...` references as sensitive operational material. The wrapper redacts them from metadata, but avoid passing them through command lines when a file or env-file handoff is available.
 - The wrapper rejects `--output-dir` outside the command `--cwd` repository's `.context/` directory.
@@ -101,7 +102,7 @@ Every `op` call may raise a 1Password authorization prompt that a human must app
 
 On macOS/Linux, desktop-app authorization belongs to an account and terminal session and extends to child shells in that terminal. It expires after 10 minutes without CLI activity, after 12 hours at the latest, or when the app locks. Locking the Mac (display off, lid closed, screen lock) locks the 1Password app with it and revokes every authorization at once: a prompt requested while the display is off fails immediately with `prompt_error`, and prompts after that wait for the CLI's roughly 60-second authorization timeout. A new terminal needs fresh authorization. See [1Password's authorization model](https://www.1password.dev/cli/app-integration-security).
 
-Before starting related OP operations, plan to run the existing wrapper calls in one PTY-backed tool invocation, or reuse the same still-running terminal session through the host's session handle. Creating a new PTY for each call does not preserve authorization. This is the primary execution plan, not a different path to try after an authentication failure.
+Before starting related OP operations, plan to run the existing wrapper calls in one PTY-backed tool invocation, or reuse the same still-running terminal session through the host's session handle. Creating a new PTY for each call does not preserve authorization. Neither do separate agent tool calls without a PTY: measured 2026-12-03 on macOS, stable op 2.43.0 raised Touch ID on each of 4 separate Claude Code Bash calls, while 3 `op` calls inside one Bash call raised it once. The [2.40.0-beta.02 notes](https://app-updates.agilebits.com/product_history/CLI2) claim shared authorization for coding agents, but no stable release notes through 2.43.0 list that fix; re-measure when one does. This is the primary execution plan, not a different path to try after an authentication failure.
 
 - Group known operations into one contiguous stretch in that terminal. If a script is needed, put it in the task's `.context/` and call the existing wrapper for each operation with its own output directory; stop on unexpected failure. Preserve existing result-dependent decisions such as diff before an authorized restore.
 - The wrapper inherits its caller's session. Do not detach OP children with `setsid()` / `start_new_session=True`. A helper that needs group-based timeout cleanup can create a separate process group while keeping the session, as the AWS credential helper does.
@@ -154,7 +155,7 @@ Classify failures from `summary.json.failure_kind`:
 - `auth_timeout`: the auth prompt did not complete before 1Password CLI timed out.
 - `signin_unverified`: `op signin` exited without error, but `op whoami` did not confirm a usable session.
 - `timeout`: command exceeded the wrapper timeout.
-- `rejected_secret_stdout`: command was not executed because it is known to print secret values to stdout.
+- `rejected_secret_stdout`: command was not executed because it is known to print secret values to stdout or expose them in process arguments.
 - `command_failed`: command exited non-zero without a known auth signature.
 - exit 127 from `opmaterialize`: wrapper missing or not on `PATH`; check wrapper availability before auth troubleshooting.
 - output-dir guard failure: wrapper exits `2` before creating `summary.json`; correct `--output-dir` to live under `<cwd>/.context/` and rerun, or capture stderr/exit externally when testing the guard itself.
