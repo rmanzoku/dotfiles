@@ -1,8 +1,9 @@
 ---
 title: "AWS credentials and EC2 access through 1Password"
 date: 2026-09-12
-updated_at: 2026-11-01
+updated_at: 2026-12-28
 agent_model: "Codex / GPT-6"
+updated_by_agent_model: "Claude Code / claude-opus-5-6"
 ---
 
 # AWS credentials and EC2 access through 1Password
@@ -86,12 +87,14 @@ Mac の画面ロック（ディスプレイ消灯・蓋閉じ）でアプリも�
 ## Agent IAM user と exit node
 
 Agent 用 IAM user（`oasys-*` profile）は `AgentGuardrails` policy の `DenyUnlessFromExitNode` で送信元 IP を制限している。
-AWS を呼ぶ前に tailnet の exit node を経由させ、ジョブ終了後に戻す。
+AWS は `with-exit-node` 経由で呼ぶ。exit node の有効化と、終了後に元の状態へ戻す処理をまとめて行う。
+手動の `tailscale set` は、途中で失敗すると有効のまま残るので使わない。
 
 ```bash
-tailscale set --exit-node=<tailscale exit-node list の node> --exit-node-allow-lan-access=true
-tailscale set --exit-node=
+with-exit-node aws --profile <profile> <command>
 ```
+
+新しい AWS アカウントに `Agent` と `AgentGuardrails` を用意する手順は [aws-agent-account-setup.md](aws-agent-account-setup.md) に置く。
 
 経由していないときの症状は紛らわしい。`sts get-caller-identity` は成功する一方、`ecs:ListClusters` や
 `lambda:ListFunctions` のような読み取りも `explicit deny in an identity-based policy: AgentGuardrails` で失敗する。
