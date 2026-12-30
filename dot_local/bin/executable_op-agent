@@ -1,0 +1,55 @@
+#!/bin/bash
+# Use secrets from the AI-only 1Password vault without a human approval, through this Mac's own service account.
+# The token lives in the login keychain and is given to `op` alone: exported in a shell it would replace the owner's
+# account for every `op` command. There is no fallback to the owner's account.
+set -euo pipefail
+service="op-agent"
+keychain=(); [ -z "${OP_AGENT_KEYCHAIN:-}" ] || keychain=("$OP_AGENT_KEYCHAIN")
+say() { printf 'op-agent: %s\n' "$1" >&2; }
+usage() {
+  cat >&2 <<'U'
+usage: op-agent run [op run options] -- <command> [args...]   secrets reach only that command
+       op-agent read <secret reference>                       for programs that need the value on stdout
+       op-agent check                                         show whose account this is and what it can open
+       <command that prints a new token> | op-agent setup     store this Mac's token in the login keychain
+U
+  exit 64
+}
+token() {
+  local value
+  value=$(/usr/bin/security find-generic-password -s "$service" -w ${keychain[@]+"${keychain[@]}"} 2>/dev/null) || {
+    say "failed: no readable token in the login keychain (not set up, or the keychain is locked, as it is over SSH)"; exit 69; }
+  unset OP_CONNECT_HOST OP_CONNECT_TOKEN OP_ACCOUNT
+  export OP_SERVICE_ACCOUNT_TOKEN="$value"
+}
+command -v op >/dev/null 2>&1 || { say "1Password CLI 'op' is not in PATH"; exit 127; }
+[ "$#" -gt 0 ] || usage
+action=$1; shift
+case "$action" in
+  run)
+    options=()
+    while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do options+=("$1"); shift; done
+    [ "$#" -gt 1 ] || usage
+    shift; token
+    # `op run` hands its own environment on, so take the token away before the command starts.
+    exec op run ${options[@]+"${options[@]}"} -- /usr/bin/env -u OP_SERVICE_ACCOUNT_TOKEN "$@" ;;
+  read)
+    [ "$#" -eq 1 ] && [[ "$1" == op://* ]] || usage
+    token; exec op read "$1" ;;
+  check)
+    [ "$#" -eq 0 ] || usage
+    token; op user get --me; op vault list ;;
+  setup)
+    [ "$#" -eq 0 ] && [ ! -t 0 ] || usage
+    value=$(cat)
+    [[ "$value" =~ ^ops_[A-Za-z0-9_-]+$ ]] || { say "failed: the input is not a service account token; nothing was changed"; exit 65; }
+    # Through stdin of `security -i`, because arguments are visible to every process. No -T: naming a trusted program
+    # again would change the access list of an existing item, which makes macOS stop and ask.
+    target=""; [ -z "${OP_AGENT_KEYCHAIN:-}" ] || target="\"$OP_AGENT_KEYCHAIN\""
+    printf 'add-generic-password -U -a %s -s %s -w "%s" %s\n' "$service" "$service" "$value" "$target" |
+      /usr/bin/security -i >/dev/null 2>&1 || true
+    [ "$(/usr/bin/security find-generic-password -s "$service" -w ${keychain[@]+"${keychain[@]}"} 2>/dev/null)" = "$value" ] || {
+      say "failed: the login keychain did not keep the token (it is locked over SSH; run this in a terminal on the Mac itself)"; exit 74; }
+    say "stored. Try: op-agent check" ;;
+  *) usage ;;
+esac
