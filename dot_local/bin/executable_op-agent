@@ -1,55 +1,194 @@
-#!/bin/bash
-# Use secrets from the AI-only 1Password vault without a human approval, through this Mac's own service account.
-# The token lives in the login keychain and is given to `op` alone: exported in a shell it would replace the owner's
-# account for every `op` command. There is no fallback to the owner's account.
-set -euo pipefail
-service="op-agent"
-keychain=(); [ -z "${OP_AGENT_KEYCHAIN:-}" ] || keychain=("$OP_AGENT_KEYCHAIN")
-say() { printf 'op-agent: %s\n' "$1" >&2; }
-usage() {
-  cat >&2 <<'U'
-usage: op-agent run [op run options] -- <command> [args...]   secrets reach only that command
-       op-agent read <secret reference>                       for programs that need the value on stdout
-       op-agent check                                         show whose account this is and what it can open
-       <command that prints a new token> | op-agent setup     store this Mac's token in the login keychain
-U
-  exit 64
-}
-token() {
-  local value
-  value=$(/usr/bin/security find-generic-password -s "$service" -w ${keychain[@]+"${keychain[@]}"} 2>/dev/null) || {
-    say "failed: no readable token in the login keychain (not set up, or the keychain is locked, as it is over SSH)"; exit 69; }
-  unset OP_CONNECT_HOST OP_CONNECT_TOKEN OP_ACCOUNT
-  export OP_SERVICE_ACCOUNT_TOKEN="$value"
-}
-command -v op >/dev/null 2>&1 || { say "1Password CLI 'op' is not in PATH"; exit 127; }
-[ "$#" -gt 0 ] || usage
-action=$1; shift
-case "$action" in
-  run)
-    options=()
-    while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do options+=("$1"); shift; done
-    [ "$#" -gt 1 ] || usage
-    shift; token
-    # `op run` hands its own environment on, so take the token away before the command starts.
-    exec op run ${options[@]+"${options[@]}"} -- /usr/bin/env -u OP_SERVICE_ACCOUNT_TOKEN "$@" ;;
-  read)
-    [ "$#" -eq 1 ] && [[ "$1" == op://* ]] || usage
-    token; exec op read "$1" ;;
-  check)
-    [ "$#" -eq 0 ] || usage
-    token; op user get --me; op vault list ;;
-  setup)
-    [ "$#" -eq 0 ] && [ ! -t 0 ] || usage
-    value=$(cat)
-    [[ "$value" =~ ^ops_[A-Za-z0-9_-]+$ ]] || { say "failed: the input is not a service account token; nothing was changed"; exit 65; }
+#!/usr/bin/env python3
+"""Use the secrets in the "Agent Vault" vaults without a human approval, through this Mac's own service accounts.
+
+One service account per 1Password account (organization) and Mac. Its token lives in the login keychain and is given
+to `op` alone: exported in a shell it would replace the owner's account for every `op` command. The organization is
+always named, and there is no fallback to the owner's account or to another organization."""
+
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+
+SERVICE = "op-agent"
+PREFIX = "agent vault"
+SECURITY = "/usr/bin/security"
+KEYCHAIN = os.environ.get("OP_AGENT_KEYCHAIN")          # tests only; otherwise the login keychain
+TOKEN = re.compile(r"ops_[A-Za-z0-9_-]+")
+ADDRESS = re.compile(r"[A-Za-z0-9.-]+")
+
+
+def say(message):
+    print(f"op-agent: {message}", file=sys.stderr, flush=True)
+
+
+def fail(message, code):
+    say(f"failed: {message}")
+    sys.exit(code)
+
+
+def environment(token=None):
+    """The caller's environment without any other 1Password identity."""
+    drop = {"OP_CONNECT_HOST", "OP_CONNECT_TOKEN", "OP_ACCOUNT", "OP_SERVICE_ACCOUNT_TOKEN"}
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    return {**env, "OP_SERVICE_ACCOUNT_TOKEN": token} if token else env
+
+
+def stored(account):
+    found = subprocess.run([SECURITY, "find-generic-password", "-s", SERVICE, "-a", account, "-w", *([KEYCHAIN] if KEYCHAIN else [])],
+                           capture_output=True, text=True)
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
+def store(account, token):
     # Through stdin of `security -i`, because arguments are visible to every process. No -T: naming a trusted program
     # again would change the access list of an existing item, which makes macOS stop and ask.
-    target=""; [ -z "${OP_AGENT_KEYCHAIN:-}" ] || target="\"$OP_AGENT_KEYCHAIN\""
-    printf 'add-generic-password -U -a %s -s %s -w "%s" %s\n' "$service" "$service" "$value" "$target" |
-      /usr/bin/security -i >/dev/null 2>&1 || true
-    [ "$(/usr/bin/security find-generic-password -s "$service" -w ${keychain[@]+"${keychain[@]}"} 2>/dev/null)" = "$value" ] || {
-      say "failed: the login keychain did not keep the token (it is locked over SSH; run this in a terminal on the Mac itself)"; exit 74; }
-    say "stored. Try: op-agent check" ;;
-  *) usage ;;
-esac
+    target = f' "{KEYCHAIN}"' if KEYCHAIN else ""
+    subprocess.run([SECURITY, "-i"], input=f'add-generic-password -U -a {account} -s {SERVICE} -w "{token}"{target}\n',
+                   capture_output=True, text=True)
+    return stored(account) == token
+
+
+def need(account):
+    return stored(account) or fail(
+        f"no readable token for {account} in the login keychain (not set up, or the keychain is locked, as it is over SSH)", 69)
+
+
+def op_json(args, token=None):
+    """-> (parsed output or None, op's own message)"""
+    r = subprocess.run(["op", *args, "--format", "json"], env=environment(token), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        return (json.loads(r.stdout or "[]") if r.returncode == 0 else None), r.stderr.strip()
+    except ValueError:
+        return None, "unexpected output"
+
+
+def accounts():
+    found, why = op_json(["account", "list"])
+    if not found:
+        fail(f"no 1Password account on this Mac: {why}", 69)
+    return [a["url"] for a in found]
+
+
+def check(only):
+    bad = 0
+    for account in only or accounts():
+        token = stored(account)
+        if not token:
+            print(f"{account}: not set up")
+            bad = 1
+            continue
+        vaults, why = op_json(["vault", "list"], token)
+        bad |= vaults is None
+        print(f"{account}: " + (", ".join(sorted(v["name"] for v in vaults)) if vaults is not None else f"NOT WORKING: {why}"))
+    return bad
+
+
+def setup(only, renew, expires):
+    if not sys.stdin.isatty():
+        fail("run this yourself in a terminal; it creates service accounts", 64)
+    keychain = subprocess.run([SECURITY, "show-keychain-info", *([KEYCHAIN] if KEYCHAIN else [])], capture_output=True)
+    if keychain.returncode:
+        fail("the login keychain is locked, as it is over SSH; use a terminal on the Mac itself. Nothing was created", 74)
+    known = accounts()
+    for a in only:
+        if a not in known:
+            fail(f"{a} is not signed in on this Mac", 64)
+    name = "agent-" + re.sub(r"[^A-Za-z0-9-]", "-", socket.gethostname().split(".")[0])
+    plan, bad = [], 0
+    for account in only or known:
+        if stored(account) and not renew:
+            print(f"- {account}: already set up (--renew replaces it)")
+            continue
+        say(f"asking 1Password for the vaults of {account}; approve on the Mac")
+        vaults, why = op_json(["vault", "list", "--account", account])
+        if vaults is None:
+            print(f"- {account}: SKIPPED, could not list vaults: {why}")
+            bad = 1
+            continue
+        names = sorted(v["name"] for v in vaults if v["name"].lower().startswith(PREFIX))
+        if any(":" in n for n in names):
+            print(f"- {account}: SKIPPED, a vault name contains ':'")
+            bad = 1
+        elif names:
+            print(f"+ {account}: {name} may read {', '.join(names)}")
+            plan.append((account, names))
+        else:
+            print(f"- {account}: no vault named 'Agent Vault…'")
+    if not plan:
+        print("Nothing to create.")
+        return bad
+    print(f"\nEvery AI on this Mac will be able to use everything in these vaults without asking, for {expires}.")
+    if input(f"Create {len(plan)} service account(s)? [y/N] ").strip().lower() != "y":
+        print("Nothing was created.")
+        return 1
+    for account, names in plan:
+        say(f"creating {name} in {account}")
+        made = subprocess.run(["op", "service-account", "create", name, "--account", account, "--expires-in", expires, "--raw",
+                               *(x for n in names for x in ("--vault", f"{n}:read_items"))],
+                              env=environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        token = made.stdout.strip()
+        if made.returncode or not TOKEN.fullmatch(token):
+            why = made.stderr.strip() if made.returncode else "no token came back; delete the new service account in 1Password"
+            print(f"x {account}: not created: {TOKEN.sub('<token>', why)}")
+            bad = 1
+        elif not store(account, token):
+            print(f"x {account}: the keychain did not keep the token; delete {name} in 1Password and try again")
+            bad = 1
+        else:
+            seen, why = op_json(["vault", "list"], token)
+            ok = seen is not None and sorted(v["name"] for v in seen) == names
+            print(f"o {account}: ready" if ok else f"x {account}: stored, but it does not open exactly these vaults: {why}")
+            bad |= not ok
+    if renew:
+        print(f"Now delete the older {name} in each account on 1password.com.")
+    return bad
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="op-agent", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="action", required=True)
+    address = {"metavar": "ADDRESS", "help": "sign-in address of the organization, such as my.1password.com"}
+    p = commands.add_parser("run", help="start a command with secrets: run --account ADDRESS [op run options] -- COMMAND...")
+    p.add_argument("--account", required=True, **address)
+    p = commands.add_parser("read", help="print one value, for programs that take it through a pipe")
+    p.add_argument("--account", required=True, **address)
+    p.add_argument("reference")
+    p = commands.add_parser("check", help="show which vaults each organization's token opens")
+    p.add_argument("--account", action="append", default=[], **address)
+    p = commands.add_parser("setup", help="for the owner: create and store a service account for every organization on this Mac")
+    p.add_argument("--account", action="append", default=[], **address)
+    p.add_argument("--renew", action="store_true", help="replace tokens that exist")
+    p.add_argument("--expires-in", default="180d")
+    argv = sys.argv[1:]
+    cut = argv.index("--") if argv[:1] == ["run"] and "--" in argv else len(argv)
+    args, options = parser.parse_known_args(argv[:cut])
+    if options and args.action != "run":
+        parser.error("unknown option: " + options[0])
+    for a in args.account if isinstance(args.account, list) else [args.account]:
+        if not ADDRESS.fullmatch(a):
+            parser.error("ADDRESS must be a sign-in address")
+    try:
+        if args.action == "check":
+            return check(args.account)
+        if args.action == "setup":
+            return setup(args.account, args.renew, args.expires_in)
+        if args.action == "read":
+            if not args.reference.startswith("op://"):
+                parser.error("not a secret reference")
+            os.execvpe("op", ["op", "read", args.reference], environment(need(args.account)))
+        command = argv[cut + 1:]
+        if not command:
+            parser.error("no command after --")
+        # `op run` hands its own environment on, so take the token away before the command starts.
+        os.execvpe("op", ["op", "run", *options, "--", "/usr/bin/env", "-u", "OP_SERVICE_ACCOUNT_TOKEN", *command],
+                   environment(need(args.account)))
+    except FileNotFoundError:
+        fail("1Password CLI 'op' is not in PATH", 127)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

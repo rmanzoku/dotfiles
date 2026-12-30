@@ -172,7 +172,7 @@ Conductor などのツールが git worktree を立ち上げて dotfiles を編�
 | `.config/op/dotfiles.env.example` | 1Password secret reference 用 dotenv 例 |
 | `.local/bin/env` | PATH 設定スクリプト |
 | `.local/bin/oprun` | `op run --env-file` 用ラッパー |
-| `.local/bin/op-agent` | AI 用の保管庫を承認なしで使うラッパー（[docs/op-agent.md](docs/op-agent.md)） |
+| `.local/bin/op-agent` | `Agent Vault` を承認なしで使うラッパー（[docs/op-agent.md](docs/op-agent.md)） |
 | `.local/bin/opmaterialize` | `onepassword-secret-materialize` skill 同梱 script を呼び出すラッパー |
 | `.local/bin/gws-account` | Google Workspace CLI の account profile 選択ラッパー |
 | `.claude/CLAUDE.md` | Claude Code グローバル設定 |
