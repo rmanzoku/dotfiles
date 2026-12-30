@@ -17,6 +17,7 @@ updated_at: 2026-12-28
 | Shared global AI instruction rules | [../.chezmoitemplates/common-rules.md](../.chezmoitemplates/common-rules.md) |
 | Adopting / forking this dotfiles repository | [adopting-this-dotfiles.md](adopting-this-dotfiles.md) |
 | Runner / Skill creation governance | [runner-skill-governance.md](runner-skill-governance.md) |
+| Secrets AI may use without approval (`op-agent`) | [op-agent.md](op-agent.md) |
 | Tailscale remote access and VPS exit node | [tailscale-remote-access.md](tailscale-remote-access.md) |
 | AWS credentials, SSM and 1Password SSH agent | [aws-agent-access.md](aws-agent-access.md) |
 | Set up an AI agent IAM user in a new AWS account | [aws-agent-account-setup.md](aws-agent-account-setup.md) |
