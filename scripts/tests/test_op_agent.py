@@ -26,6 +26,7 @@ elif args[:2] == ["vault", "list"]:
     if account and own[account] is None: sys.exit("authorization timeout")
     print(json.dumps([{{"name": n}} for n in names]))
 elif args[:2] == ["service-account", "create"]:
+    if int(args[args.index("--expires-in") + 1].rstrip("d")) >= 90: sys.exit("must be set to less than 2160 hours (90 days)")
     if account == os.environ.get("REFUSE"): sys.exit("not allowed")
     names = [args[i + 1].rsplit(":", 1)[0] for i, a in enumerate(args) if a == "--vault"]
     print("ops_" + json.dumps(names).encode().hex() + "_" + "Ab9-" * 200)

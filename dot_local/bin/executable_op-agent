@@ -162,7 +162,7 @@ def main():
     p = commands.add_parser("setup", help="for the owner: create and store a service account for every organization on this Mac")
     p.add_argument("--account", action="append", default=[], **address)
     p.add_argument("--renew", action="store_true", help="replace tokens that exist")
-    p.add_argument("--expires-in", default="180d")
+    p.add_argument("--expires-in", default="89d", help="1Password may refuse 90 days or more")
     argv = sys.argv[1:]
     cut = argv.index("--") if argv[:1] == ["run"] and "--" in argv else len(argv)
     args, options = parser.parse_known_args(argv[:cut])
