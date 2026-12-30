@@ -69,7 +69,9 @@ def op_json(args, token=None):
 def accounts():
     found, why = op_json(["account", "list"])
     if not found:
-        fail(f"no 1Password account on this Mac: {why}", 69)
+        fail("`op account list` shows no 1Password account here" + (f": {why}" if why else "") + ". On macOS 27 this is also what a silent refusal looks like: "
+             "System Settings > Privacy & Security > Files & Folders, turn on 1Password's data for the terminal app and reopen it. "
+             "Outside a terminal the list can stay empty; name the organization with --account", 69)
     return [a["url"] for a in found]
 
 
