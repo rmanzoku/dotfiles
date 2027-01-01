@@ -35,12 +35,32 @@
         "hooks": [
           {
             "type": "command",
+            "command": "[ -x \"$HOME/ai-task-board/order_hook.sh\" ] && exec \"$HOME/ai-task-board/order_hook.sh\" stop || true",
+            "asyncRewake": true,
+            "timeout": 86400
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "[ -n \"$SUPERSET_HOME_DIR\" ] && [ -x \"$SUPERSET_HOME_DIR/hooks/notify.sh\" ] && \"$SUPERSET_HOME_DIR/hooks/notify.sh\" || true"
           }
         ]
       }
     ],
     "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/ai-task-board/order_hook.sh\" ] && exec \"$HOME/ai-task-board/order_hook.sh\" tool || true",
+            "timeout": 10
+          }
+        ]
+      },
       {
         "matcher": "*",
         "hooks": [
